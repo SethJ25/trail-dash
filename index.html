@@ -1,0 +1,1335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<title>Trail Dash</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/dseg14-classic@5.3.0/700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/dseg14-classic@5.3.0/400.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@400;500;600;700;800&display=swap">
+<style>
+/* VOICE: factory instrument cluster — black glass, white numerals, one hot accent
+   IDEA: an OEM side-by-side display: gauge cluster left, infotainment tiles + map right
+   PICTURE: numbered speed dial with orange sweep, small live-tilting machine in the cluster corner
+   COLOUR and TYPE: black glass, white ink, red #ff2d2d accent, amber trails, cyan track; Saira Semi Condensed throughout
+   LAYOUT: cluster | hairline | map + 2x4 tile grid, status bar along the bottom; portrait stacks */
+:root{color-scheme:dark;--bg:#000;--glass:#0b0c0e;--tile:#1a1d21;--tile2:#121418;--line:#262a30;--ink:#f3f5f7;--mute:#868d97;--acc:#ff2d2d;--amber:#ffb02e;--cyan:#3ad1ff;--ok:#4ade80;--red:#ff3b30;--violet:#c084fc}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.35 "Saira Semi Condensed",system-ui,-apple-system,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,label.btn{font:600 14px "Saira Semi Condensed",system-ui,sans-serif;color:var(--ink);background:var(--tile);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap}
+button:focus-visible,label.btn:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* segmented LED lettering everywhere on the dash; long help text and typing boxes stay in plain type for readability */
+@font-face{font-family:'DSEG14 Backup';font-weight:700;font-display:swap;src:url(https://cdn.jsdelivr.net/npm/dseg@0.46.0/fonts/DSEG14-Classic/DSEG14Classic-Bold.woff2) format('woff2')}
+:root{--seg:'DSEG14 Classic','DSEG14 Backup','Saira Semi Condensed',system-ui,sans-serif;--plain:'Saira Semi Condensed',system-ui,sans-serif}
+/* LED lettering only for the data readouts; labels, buttons and menus use the normal font */
+#cmp,#cmpDeg,.odo b,#modeTime,#max,#avg,#pitchV,#rollV,#gPitch,#gRoll,.dial .lbl,.sgrid b,.item .k{font-family:var(--seg)!important;letter-spacing:.08em;text-transform:uppercase}
+.mode{font-size:14px!important;gap:9px!important;overflow:hidden}
+.mode b,.mode .t b{font-weight:700}
+.tb{grid-template-columns:52px minmax(0,1fr) 44px!important;font-size:11px!important}
+.gbars .tb{grid-template-columns:52px minmax(0,1fr) 0!important}
+.note,.empty,.field input,.when,.item .m{font-family:var(--plain)!important;text-transform:none;letter-spacing:0}
+.dial .lbl{font-weight:700;font-size:9.5px;letter-spacing:.06em}
+</style>
+</head>
+<body>
+<style>
+.phone{--sat:env(safe-area-inset-top);--sar:env(safe-area-inset-right);--sab:env(safe-area-inset-bottom);--sal:env(safe-area-inset-left);container:dash/size;width:100vw;height:100dvh;position:relative;overflow:hidden;background:#000}
+.frame{height:100%;padding:max(6px,var(--sat)) max(6px,var(--sar)) max(6px,var(--sab)) max(6px,var(--sal))}
+/* preview mode (inside Claude's viewer): a true-size iPhone 18 Pro screen, scaled to fit */
+html.pv,html.pv body{height:100%;overflow:hidden;background:#2a2c30}
+html.pv body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+html.pv .phone{width:874px;height:402px;--sat:0px;--sar:62px;--sab:21px;--sal:62px;border-radius:56px;box-shadow:0 0 0 9px #111,0 0 0 11px #3a3d42,0 24px 60px rgba(0,0,0,.6);transform-origin:center;flex:none}
+html.pv.port .phone{width:402px;height:874px;--sat:62px;--sar:0px;--sab:34px;--sal:0px}
+.island{display:none}
+html.pv .island{display:block;position:absolute;z-index:2000;background:#000;border-radius:20px;left:13px;top:50%;width:36px;height:124px;transform:translateY(-50%);pointer-events:none}
+html.pv.port .island{left:50%;top:13px;width:124px;height:36px;transform:translateX(-50%)}
+html.pv .homebar{display:block;position:absolute;z-index:2000;left:50%;bottom:7px;width:190px;height:5px;margin-left:-95px;border-radius:3px;background:rgba(255,255,255,.55);pointer-events:none}
+.homebar{display:none}
+.pvbar{display:none}
+html.pv .pvbar{display:flex;align-items:center;gap:8px;color:#aeb4bc;font-size:13px;flex:none}
+html.pv .pvbar button{min-height:36px;padding:0 14px;font-size:13px;background:#1b1d21}
+html.pv .pvbar button.sel{background:#ff2d2d;border-color:transparent;color:#fff}
+/* landscape: keep room only on the camera side; just clear the rounded corners elsewhere */
+.phone.land{--sab:8px}
+.phone.land.isl-l{--sar:16px}
+.phone.land.isl-r{--sal:16px}
+html.pv .phone.land.isl-l .island{left:13px;right:auto}
+.screen{height:100%;border-radius:18px;border:0;background:#000;display:grid;grid-template-columns:minmax(0,.95fr) 1px minmax(0,1.55fr);grid-template-rows:minmax(0,1fr);column-gap:10px;padding:6px 6px 2px;transition:grid-template-columns .4s cubic-bezier(.2,.8,.2,1);overflow:hidden}
+.divider{grid-row:1;position:relative;z-index:40;background:linear-gradient(180deg,transparent,#3a3f47 20%,#3a3f47 80%,transparent)}
+.grip{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:30px;min-height:140px;padding:0;border-radius:0;background:transparent;border:0;color:transparent;touch-action:none}
+.grip:focus-visible{outline:2px solid var(--acc)}
+.grip svg{display:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transition:transform .3s}
+.screen.gm .grip svg{transform:rotate(180deg)}
+.screen.gm{grid-template-columns:minmax(0,1.12fr) 1px minmax(0,1.38fr)}
+.screen.gm .bars,.screen.gm .mach{display:none}
+.right{transition:transform .42s cubic-bezier(.2,.8,.2,1),opacity .3s}
+.screen.gm .right{transform:translateX(112%);opacity:0;pointer-events:none}
+</style>
+<div class="phone" id="phone"><div class="island"></div><div class="homebar"></div><div class="toast" id="toast" role="status"></div><div class="frame"><main class="screen" id="screen">
+
+<style>
+.cluster{grid-row:1;grid-column:1;display:grid;grid-template-columns:minmax(0,.5fr) minmax(0,.95fr) minmax(0,1.35fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"mode mode mode" "left dial dial" "bars bars mach";gap:2px 8px;min-height:0}
+.mode{grid-area:mode;display:flex;align-items:baseline;gap:10px;font-weight:800;font-size:17px;padding-left:4px;white-space:nowrap}
+.mode .t{color:var(--mute);font-weight:600;font-variant-numeric:tabular-nums}
+.mode.live #modeTxt{color:var(--acc)}
+.mode .t b{color:var(--ink)}
+.left{grid-area:left;display:flex;flex-direction:column;justify-content:flex-end;padding:0 0 6px 4px}
+.cmp{font-weight:800;font-size:clamp(24px,min(6.5cqh,7cqw),42px);line-height:.85;letter-spacing:-1px}
+.cmpwrap{}
+.cmp small{display:block;font-size:12px;font-weight:600;color:var(--mute);letter-spacing:0;margin-top:4px;font-variant-numeric:tabular-nums}
+.odo{margin-top:8px;font-weight:700;font-size:20px;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.odo span{font-size:13px;color:var(--mute);font-weight:600;margin-left:2px}
+.dialbox{grid-area:dial;position:relative;container-type:size;cursor:pointer;min-height:0}
+.dial{position:absolute;left:50%;top:50%;width:min(100cqw,100cqh);height:min(100cqw,100cqh);transform:translate(-50%,-50%)}
+.dial svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.dial #segG,.dial #tip,.dial #needle{display:none}
+.dial .mid .seg7{display:none;position:static;inset:auto;height:clamp(40px,22cqmin,104px);width:auto;max-width:72%;overflow:visible;margin-bottom:2px}
+.dial[data-digits=seg] .mid .seg7{display:block}
+.dial[data-digits=seg] .v{display:none}
+.dial[data-digits=seg][data-gs=slim] .mid .seg7{height:clamp(44px,25cqmin,118px)}
+.dial[data-digits=seg][data-gs=needle] .mid .seg7{height:clamp(28px,12.5cqmin,60px)}
+.seg7 .off{fill:#16191e}.seg7 .on{fill:#f3f5f7}
+.dial[data-gs=segments] #arc,.dial[data-gs=segments] #arcTrack{display:none}
+.dial[data-gs=segments] #segG{display:inline}
+.dial[data-gs=slim] #arc,.dial[data-gs=slim] #arcTrack{stroke-width:5}
+.dial[data-gs=slim] #tip{display:inline}
+.dial[data-gs=slim] .v{font-size:clamp(48px,31.5cqmin,150px);letter-spacing:-1px}
+.dial[data-gs=slim] .lbl{font-size:10px}
+.dial[data-gs=needle] #arc,.dial[data-gs=needle] #arcTrack{stroke-width:6}
+.dial[data-gs=needle] #needle{display:inline}
+.dial[data-gs=needle] .mid{justify-content:flex-end;padding-bottom:13%}
+.dial[data-gs=needle] .v{font-size:clamp(30px,17cqmin,80px)}
+.dial #needle{transition:transform .5s cubic-bezier(.2,.8,.2,1);transform-origin:100px 100px}
+.dial .sweep{transition:stroke-dasharray .5s cubic-bezier(.2,.8,.2,1),opacity .5s}
+.dial .lbl{font:600 11px "Saira Semi Condensed",sans-serif;fill:#d9dde2}
+.dial .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.dial .v{font-size:clamp(44px,30cqmin,140px);font-weight:800;line-height:.8;font-variant-numeric:tabular-nums}
+.dial .u{font-size:clamp(12px,6cqmin,20px);color:#cfd4da;font-weight:600;margin-top:4px}
+.dial .ma{font-size:clamp(11px,4.6cqmin,15px);color:var(--mute);font-weight:600;margin-top:2px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dial .ma b{color:var(--ink)}
+.bars{grid-area:bars;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;padding:0 0 8px 4px}
+.tb{display:grid;grid-template-columns:38px minmax(0,1fr) 40px;align-items:center;gap:8px;font-size:12px;color:var(--mute);font-weight:600}
+.tb b{color:var(--ink);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tb b.warn{color:var(--amber)}.tb b.bad{color:var(--red)}
+.segs{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:2px;height:14px}
+.segs i{background:#24282e;border-radius:1px}
+.segs i.c{background:#4b525b}
+.segs i.on{background:#f3f5f7}.segs i.warn{background:var(--amber)}.segs i.bad{background:var(--red)}
+.mach{grid-area:mach;position:relative;min-height:124px;margin:-64px -6px 0 4px;z-index:2;cursor:pointer}
+.mach .art{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.mach svg{width:100%;height:100%;filter:drop-shadow(0 8px 10px rgba(0,0,0,.6));transform-origin:50% 80%;transition:transform .1s linear}
+.mach canvas{width:100%;height:100%;display:block}
+.mach::after{content:"";position:absolute;left:10%;right:10%;bottom:4px;height:10px;background:radial-gradient(closest-side,rgba(255,45,45,.28),transparent);pointer-events:none}
+</style>
+  <section class="cluster" aria-label="Gauges">
+    <div class="mode" id="mode"><b id="modeTxt">Ready</b><span class="t" id="modeTime"></span><span class="t" id="modeStats" hidden>Max <b id="max">--</b> Avg <b id="avg">--</b></span></div>
+    <div class="left cmpwrap">
+      <div class="cmp" id="cmp">--<small id="cmpDeg">heading</small></div>
+      <div class="odo"><b id="trip">0.0</b><span id="tripU">mi</span></div>
+    </div>
+    <div class="dialbox" id="spdBox" title="Tap to switch mph / km/h">
+      <div class="dial" id="dial" data-gs="classic" data-digits="seg">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <defs><linearGradient id="sw" gradientUnits="userSpaceOnUse" x1="40" y1="150" x2="160" y2="150"><stop offset="0" stop-color="#ffa020"/><stop offset=".2" stop-color="#ff6414"/><stop offset=".42" stop-color="#ff2a1a"/><stop offset="1" stop-color="#ff1a1a"/></linearGradient>
+          <radialGradient id="face" cx=".5" cy=".45" r=".6"><stop offset="0" stop-color="#191c21"/><stop offset="1" stop-color="#0a0b0d"/></radialGradient></defs>
+          <circle cx="100" cy="100" r="96" fill="url(#face)" stroke="#2a2e35" stroke-width="1.5"/>
+          <circle cx="100" cy="100" r="88" fill="none" stroke="#14171b" stroke-width="2"/>
+          <path id="arcTrack" d="M51.2 148.8 A69 69 0 1 1 148.8 148.8" fill="none" stroke="#1c2026" stroke-width="14"/>
+          <path id="arc" class="sweep" d="M51.2 148.8 A69 69 0 1 1 148.8 148.8" fill="none" stroke="url(#sw)" stroke-width="14" pathLength="100" stroke-dasharray="0 100"/>
+          <g id="segG"></g>
+          <g id="ticks"></g>
+          <circle id="tip" r="6.5" fill="#fff" stroke="#ff2d2d" stroke-width="3"/>
+          <g id="needle"><path d="M88 100 H172" stroke="#ff2d2d" stroke-width="4" stroke-linecap="round"/><circle cx="100" cy="100" r="9" fill="#15171b" stroke="#3a3f47" stroke-width="2.5"/><circle cx="100" cy="100" r="3" fill="#ff2d2d"/></g>
+          <circle id="maxTick" r="3.2" fill="#fff" opacity="0"/>
+        </svg>
+        <div class="mid">
+          <span class="v" id="spd">0</span>
+          <svg class="seg7" id="seg7" viewBox="0 0 126 100" aria-hidden="true"></svg>
+          <span class="u" id="unit">mph</span>
+        </div>
+      </div>
+    </div>
+    <div class="bars">
+      <div class="tb"><span>Pitch</span><div class="segs" id="pitchSegs"></div><b id="pitchV">0°</b></div>
+      <div class="tb"><span>Roll</span><div class="segs" id="rollSegs"></div><b id="rollV">0°</b></div>
+    </div>
+    <div class="mach" id="mach" title="During a ride, tap to re-level"><div class="art" id="art">
+      <svg id="atv" viewBox="0 0 420 270" role="img" aria-label="Utility ATV side view">
+        <defs>
+          <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff4b3e"/><stop offset=".55" stop-color="#d8251e"/><stop offset="1" stop-color="#8e130f"/></linearGradient>
+          <linearGradient id="dark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3f47"/><stop offset="1" stop-color="#16191d"/></linearGradient>
+          <radialGradient id="rim" cx=".4" cy=".35"><stop offset="0" stop-color="#cfd5dc"/><stop offset=".6" stop-color="#7c858f"/><stop offset="1" stop-color="#3b4148"/></radialGradient>
+          <g id="wheel">
+            <circle r="56" fill="#121417"/>
+            <circle r="52" fill="none" stroke="#24282e" stroke-width="10" stroke-dasharray="9 7"/>
+            <circle r="40" fill="#1a1d21"/>
+            <circle r="27" fill="url(#rim)"/>
+            <circle r="9" fill="#2b3036"/>
+            <g fill="#4a525b"><circle cx="0" cy="-17" r="3"/><circle cx="16" cy="-5" r="3"/><circle cx="10" cy="14" r="3"/><circle cx="-10" cy="14" r="3"/><circle cx="-16" cy="-5" r="3"/></g>
+          </g>
+        </defs>
+        <ellipse cx="210" cy="252" rx="185" ry="12" fill="#000" opacity=".55"/>
+        <!-- frame & engine -->
+        <path d="M120 190 L300 190 L290 160 L140 160 Z" fill="url(#dark)"/>
+        <rect x="170" y="150" width="70" height="44" rx="8" fill="#2a2f36"/>
+        <path d="M178 160 h54 M178 170 h54 M178 180 h54" stroke="#3d434b" stroke-width="3"/>
+        <!-- wheels -->
+        <use href="#wheel" x="98" y="196"/>
+        <use href="#wheel" x="318" y="196"/>
+        <!-- rear fender -->
+        <path d="M30 150 Q34 108 98 104 Q150 104 168 140 L168 156 L150 156 Q140 128 98 128 Q58 130 52 156 Z" fill="url(#body)"/>
+        <!-- front fender -->
+        <path d="M252 140 Q272 104 318 104 Q378 106 392 150 L370 156 Q362 130 318 128 Q280 128 270 156 L252 156 Z" fill="url(#body)"/>
+        <!-- tank / side body -->
+        <path d="M150 156 L160 120 Q205 104 262 118 L272 156 Z" fill="url(#body)"/>
+        <path d="M168 132 Q206 120 250 128" stroke="#ff8a80" stroke-width="2" fill="none" opacity=".55"/>
+        <!-- seat -->
+        <path d="M92 104 Q96 88 120 86 L196 88 Q214 90 214 104 Z" fill="#1b1e23"/>
+        <path d="M104 96 Q150 88 204 94" stroke="#3b4048" stroke-width="2" fill="none"/>
+        <!-- racks -->
+        <g stroke="#0f1114" stroke-width="5" stroke-linecap="round" fill="none">
+          <path d="M22 98 H104 M30 98 V110 M58 98 V106 M86 98 V106"/>
+          <path d="M296 94 H390 M304 94 V106 M332 94 V102 M360 94 V102 M386 94 V108"/>
+        </g>
+        <!-- headlight -->
+        <path d="M384 120 L404 116 L404 132 L388 134 Z" fill="#f4f6f8"/>
+        <path d="M404 118 L418 112 M404 130 L420 134" stroke="#fff" stroke-opacity=".25" stroke-width="3"/>
+        <!-- handlebar -->
+        <path d="M262 118 L270 70 M250 66 Q270 58 296 66" stroke="#0f1114" stroke-width="6" stroke-linecap="round" fill="none"/>
+        <circle cx="270" cy="72" r="8" fill="#262a30"/>
+        <!-- footwell -->
+        <path d="M160 190 h56 l-6 8 h-44 z" fill="#0f1114"/>
+        <!-- highlight -->
+        <path d="M60 128 Q70 112 98 110 Q126 110 140 124" stroke="#ff8a80" stroke-width="2" fill="none" opacity=".5"/>
+        <path d="M282 124 Q296 110 318 110 Q348 110 362 126" stroke="#ff8a80" stroke-width="2" fill="none" opacity=".5"/>
+      </svg>
+    </div></div>
+  </section>
+  <div class="divider" id="divider"><button type="button" class="grip" id="grip" aria-label="Slide the map away"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button></div>
+
+<style>
+.right{grid-row:1;grid-column:3;display:grid;grid-template-columns:minmax(0,1fr);min-height:0;padding-bottom:6px;-webkit-touch-callout:none;touch-action:manipulation}
+.mapwrap{position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:#000;min-height:0}
+#map{position:absolute;inset:0;background:#000 repeating-linear-gradient(0deg,transparent 0 47px,#0c0d10 47px 48px),repeating-linear-gradient(90deg,transparent 0 47px,#0c0d10 47px 48px)}
+.leaflet-container{background:transparent;font-family:"Saira Semi Condensed",sans-serif}
+.leaflet-control-attribution{background:rgba(0,0,0,.6)!important;color:var(--mute)!important;font-size:10px}
+.leaflet-control-attribution a{color:var(--mute)!important}
+.zoom{position:absolute;z-index:500;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:44px;min-height:44px;font-size:20px;padding:0;background:rgba(18,20,24,.9);flex-direction:column;gap:0}
+.zoom svg,.ridebtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.zoom small{font-size:9px;line-height:1;margin-top:1px}
+.zoom button.on{color:var(--acc);border-color:#5c1a1c}
+.ridebtn{position:absolute;z-index:550;right:8px;bottom:22px;min-height:50px;padding:0 20px 0 16px;border-radius:999px;font-size:16px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+.ridebtn.go{background:linear-gradient(180deg,#f2323a,#b80f16);border-color:#ff5a5a;color:#fff}
+.ridebtn.live{background:rgba(24,10,11,.95);border-color:var(--acc);color:#fff}
+.ridebtn.live svg{color:var(--acc);animation:pulse 1.4s infinite}
+.ridebtn.arm{background:linear-gradient(180deg,#ff4a4a,#d01820);border-color:#fff;color:#fff}
+.dots{position:absolute;z-index:900;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:6px;pointer-events:none;padding:4px 8px;border-radius:99px;background:rgba(0,0,0,.45)}
+.dots i{width:6px;height:6px;border-radius:50%;background:#59606a}
+.dots i.on{background:#fff;width:16px;border-radius:3px}
+.vflash{position:absolute;z-index:900;left:50%;top:44%;transform:translate(-50%,-50%) scale(.96);background:rgba(10,11,13,.9);border:1px solid var(--line);border-radius:12px;padding:10px 22px;font-size:22px;font-weight:800;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+.vflash.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.lpring{position:absolute;z-index:901;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;border:3px solid rgba(255,45,45,.0);pointer-events:none;opacity:0}
+.lpring.go{opacity:1;animation:lp .55s linear forwards}
+@keyframes lp{from{transform:scale(.4);border-color:rgba(255,255,255,.25)}to{transform:scale(1);border-color:rgba(255,45,45,.9)}}
+.me{width:22px;height:22px;border-radius:50%;background:#ff2d2d;border:3px solid #fff;box-shadow:0 0 0 6px rgba(255,45,45,.28)}
+.me i{position:absolute;left:50%;top:-14px;width:0;height:0;margin-left:-6px;border:6px solid transparent;border-bottom:10px solid #ff2d2d}
+.demo{position:absolute;z-index:500;left:8px;top:8px;font-size:12px;color:var(--mute);background:rgba(0,0,0,.7);padding:3px 8px;border-radius:6px;display:none}
+.toast{position:absolute;z-index:2100;left:50%;top:calc(var(--sat) + 12px);transform:translateX(-50%);background:rgba(18,20,24,.96);border:1px solid var(--line);border-radius:8px;padding:7px 14px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;width:max-content;max-width:calc(100% - 20px);text-align:center}
+.toast.show{opacity:1}
+.tiles{display:grid;grid-template-columns:repeat(2,68px);grid-template-rows:repeat(4,minmax(0,1fr));gap:6px;min-height:0}
+.tiles .tile{flex-direction:column;gap:4px;min-height:0;height:100%;padding:4px 2px;border-radius:6px;background:linear-gradient(180deg,#22262c,#15171b);border:1px solid #2a2e35;box-shadow:inset 0 1px 0 rgba(255,255,255,.06);font-size:12px;font-weight:600;line-height:1.1;white-space:normal;text-align:center}
+.tile svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tile.on{color:var(--acc);border-color:#5c1a1c}
+.tile.go{background:linear-gradient(180deg,#f2323a,#b80f16);border-color:#ff5a5a;color:#fff}
+.tile.live{background:linear-gradient(180deg,#2c1214,#170809);border-color:var(--acc);color:#fff}
+.tile.live svg{color:var(--acc);animation:pulse 1.4s infinite}
+.tile.arm{background:linear-gradient(180deg,#ff4a4a,#d01820);border-color:#fff;color:#fff}
+@keyframes pulse{50%{opacity:.3}}
+</style>
+  <section class="right" id="box">
+    <div class="mapwrap" id="mapwrap">
+      <div id="map" aria-label="Trail map"></div>
+      <div class="demo" id="demoTag">Demo ride — sample route</div>
+      <div class="zoom">
+        <button id="zin" type="button" aria-label="Zoom in">+</button>
+        <button id="zout" type="button" aria-label="Zoom out">−</button>
+        <button id="followBtn" class="on" type="button" aria-label="Follow my position"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5"/></svg></button>
+        <button id="layerBtn" type="button" aria-label="Switch map style"><svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 13 10 5 10-5"/></svg><small id="layerLbl">Topo</small></button>
+      </div>
+      <button class="ridebtn go" id="rideBtn" type="button"><svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg><span id="rideLbl">Start ride</span></button>
+<style>
+.sheet{position:absolute;z-index:700;top:0;bottom:0;right:0;left:0;background:#000;border:1px solid var(--line);border-radius:8px;display:none;flex-direction:column;overflow:hidden}
+.sheet.open{display:flex}
+.sheet header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 8px 8px 14px;border-bottom:1px solid var(--line)}
+.sheet h2{margin:0;font-size:21px;font-weight:800;line-height:1.1}
+.sheet header button{min-height:38px;padding:0 12px;font-size:13px}
+.sheet .body{overflow-y:auto;padding:12px 14px 16px;-webkit-overflow-scrolling:touch}
+.sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px;margin:6px 0 14px}
+.sgrid b{display:block;font-size:24px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sgrid span{color:var(--mute);font-size:12px}
+.when{color:var(--mute);font-size:13px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.acts button,.acts label.btn{flex:1 1 auto;font-size:13px}
+.acts .del{color:#ff8a80}
+.acts .del.arm,.acts .sel{background:var(--acc);color:#fff;border-color:transparent}
+.acts .del.arm{background:var(--red)}
+.list{display:flex;flex-direction:column;gap:8px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;text-align:left;justify-content:stretch;align-items:center;padding:9px 12px;white-space:normal}
+.item .m{color:var(--mute);font-size:12px;grid-column:1}
+.item .k{grid-row:1/3;grid-column:2;font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.empty{color:var(--mute);padding:16px 2px;line-height:1.5}
+.field{display:block;margin:0 0 14px}
+.field span{display:block;color:var(--mute);font-size:12px;margin-bottom:4px}
+.field input{width:100%;min-height:44px;font:600 16px "Saira Semi Condensed",sans-serif;color:var(--ink);background:var(--tile2);border:1px solid var(--line);border-radius:6px;padding:0 12px;-webkit-user-select:text;user-select:text}
+.field input:focus{outline:2px solid var(--acc);outline-offset:1px}
+.note{color:var(--mute);font-size:12px;line-height:1.45;margin:10px 0 0}
+.mapwrap.music .sheet{left:216px}
+.card{position:absolute;z-index:750;left:8px;bottom:8px;width:200px;background:rgba(12,13,16,.95);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.card .ch{display:flex;align-items:center;justify-content:space-between;height:28px;padding:0 4px 0 10px;font-size:12px;color:var(--mute)}
+.card .ch button{min-height:24px;padding:0 8px;font-size:12px}
+.card .cp,.slot{width:200px;height:200px;background:#000}
+.slot{display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px;text-align:center;border-radius:6px;flex:none}
+.ytbox{position:absolute;z-index:760;background:#000;overflow:hidden}
+.ytbox iframe,.ytbox #ytPlayer{width:100%;height:100%;display:block;border:0}
+.right{position:relative}
+.mpanel{position:absolute;inset:0 0 6px 0;z-index:720;background:#000;border:1px solid var(--line);border-radius:8px;display:none;grid-template-columns:200px minmax(0,1fr);gap:14px;padding:12px;overflow:hidden}
+.mpanel.open{display:grid}
+.mleft{display:flex;flex-direction:column;gap:8px;min-height:0}
+.mright{display:flex;flex-direction:column;min-height:0}
+.mright header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.mright h2{margin:0;font-size:22px;font-weight:800}
+.mright header button{min-height:40px;font-size:13px}
+.mscroll{overflow-y:auto;min-height:0;-webkit-overflow-scrolling:touch;padding-right:2px}
+.npt b{display:block;font-size:16px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.npt span{display:block;font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trans{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.trans button{padding:0;min-height:44px}
+.trans svg,.npbar svg{width:20px;height:20px;fill:currentColor;stroke:none}
+.trans .sel{background:var(--acc);border-color:transparent;color:#fff}
+.pl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.pl .item{grid-template-columns:minmax(0,1fr)}
+.pl .x{min-height:44px;padding:0 12px;color:#ff8a80}
+.pl .x.arm{background:var(--red);color:#fff;border-color:transparent}
+.npbar{display:flex;align-items:center;gap:4px;flex:1 1 0;justify-content:flex-end;min-width:0}
+.npbar .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);margin-right:4px;min-width:0}
+.npbar button{min-height:30px;width:36px;padding:0;background:transparent;border-color:transparent}
+@container dash (max-width:560px){.mpanel.open{display:flex;flex-direction:column;overflow-y:auto}.mright{display:contents}.mright header{order:-1}.mleft{align-items:center;flex:none}.mleft .trans,.mleft .npt{width:200px}.mscroll{overflow:visible;flex:none;margin-top:8px}}
+</style>
+      <div class="sheet" id="sheet" role="dialog" aria-labelledby="sheetTitle">
+        <header><h2 id="sheetTitle">Rides</h2><button id="sheetClose" type="button">Back to map</button></header>
+        <div class="body" id="sheetBody"></div>
+      </div>
+      <div class="card" id="cardSlot" hidden><div class="ch"><span>Now playing</span><button type="button" id="hideMusic">Hide</button></div><div class="cp" id="cardPlayer"></div></div>
+    </div>
+    <div class="mpanel" id="mpanel" role="dialog" aria-label="Music">
+      <div class="mleft">
+        <div class="slot" id="npSlot">Pick a playlist to start</div>
+        <div class="npt"><b id="npT">Nothing playing</b><span id="npA"></span></div>
+        <div class="trans">
+          <button type="button" data-yt="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+          <button type="button" data-yt="play" aria-label="Play or pause"><svg viewBox="0 0 24 24" class="pp"><path d="M7 4v16l13-8z"/></svg></button>
+          <button type="button" data-yt="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+          <button type="button" data-yt="shuffle" id="shufBtn" aria-label="Shuffle"><svg viewBox="0 0 24 24"><path d="M16 3h5v5h-2V6.4l-4.3 4.3-1.4-1.4L17.6 5H16zM3 5.4 4.4 4 20 19.6V18h2v5h-5v-2h1.6zM9.3 13.3l1.4 1.4L4.4 21 3 19.6z"/></svg></button>
+        </div>
+      </div>
+      <div class="mright">
+        <header><h2>Music</h2><button type="button" id="mpClose">Back to map</button></header>
+        <div class="mscroll" id="mpBody"></div>
+      </div>
+    </div>
+    <div class="ytbox" id="ytBox" hidden><div id="ytPlayer"></div></div>
+    <div class="dots" id="dots"><i></i><i></i><i></i><i></i></div>
+    <div class="vflash" id="vflash"></div>
+    <div class="lpring" id="lpring"></div>
+  </section>
+  <section class="gpanel" id="gpanel" aria-label="Machine attitude">
+    <div class="gtop">
+      <div class="gnum"><span>Pitch</span><b id="gPitch">0°</b></div>
+      <div class="gnum"><span>Roll</span><b id="gRoll">0°</b></div>
+    </div>
+    <div class="gart" id="bigArt" title="During a ride, tap to re-level"><div class="lvl"></div>
+        <svg id="atvRear" viewBox="0 0 320 240" role="img" aria-label="Machine, rear view">
+          <ellipse cx="160" cy="218" rx="138" ry="9" fill="#000" opacity=".7"/>
+          <g fill="#121417"><rect x="18" y="116" width="66" height="100" rx="18"/><rect x="236" y="116" width="66" height="100" rx="18"/></g>
+          <g stroke="#262a30" stroke-width="5"><path d="M24 134h54M24 152h54M24 170h54M24 188h54M24 206h54M242 134h54M242 152h54M242 170h54M242 188h54M242 206h54"/></g>
+          <rect x="82" y="170" width="156" height="12" rx="5" fill="#23272d"/>
+          <rect x="108" y="102" width="104" height="70" rx="10" fill="#1d2126"/>
+          <path d="M36 124 Q42 82 96 78 L224 78 Q278 82 284 124 L264 136 Q244 104 214 104 L106 104 Q76 104 56 136 Z" fill="#d9161c"/>
+          <path d="M60 112 Q70 92 100 90 L220 90 Q250 92 260 112" fill="none" stroke="#ff6a6a" stroke-width="2" opacity=".5"/>
+          <path d="M116 78 Q160 46 204 78 Z" fill="#191c21"/>
+          <rect x="62" y="62" width="196" height="9" rx="3" fill="#15181c"/>
+          <path d="M78 71v8M118 71v8M160 71v8M202 71v8M242 71v8" stroke="#15181c" stroke-width="5"/>
+          <rect x="140" y="112" width="40" height="11" rx="3" fill="#ff2d2d"/>
+          <path d="M100 42h120M100 42l-8-10M220 42l8-10" stroke="#2a2e35" stroke-width="5" stroke-linecap="round" fill="none"/>
+        </svg>
+    </div>
+    <div class="gbars">
+      <div class="tb"><span>Pitch</span><div class="segs" id="gPitchSegs"></div><b></b></div>
+      <div class="tb"><span>Roll</span><div class="segs" id="gRollSegs"></div><b></b></div>
+    </div>
+  </section>
+
+<style>
+.gpanel{grid-row:1;grid-column:3;position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:4px;min-height:0;padding:2px 4px 10px;opacity:0;transform:translateX(-20px);pointer-events:none;transition:opacity .35s .08s,transform .4s .05s cubic-bezier(.2,.8,.2,1)}
+.screen.gm .gpanel{opacity:1;transform:none;pointer-events:auto}
+.gtop{display:flex;justify-content:space-between;gap:12px;padding:0 6px}
+.gnum span{display:block;font-size:13px;font-weight:600;color:var(--mute)}
+.gnum b{display:block;font-size:clamp(28px,11cqh,46px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.gnum:last-child{text-align:right}
+.gnum b.warn{color:var(--amber)}.gnum b.bad{color:var(--red)}
+.gart{position:relative;min-height:0;cursor:pointer}
+.gart svg,.gart canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.gart svg{inset:9% 10% 3%;width:80%;height:88%;transform-origin:50% 88%;transition:transform .1s linear}
+.gart.has3d svg{display:none}
+.gart .lvl{position:absolute;left:4%;right:4%;top:88%;border-top:1px dashed #2b3037}
+.gbars{display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0 186px 0 6px;min-height:52px}
+.gbars .tb{grid-template-columns:38px minmax(0,1fr) 0}
+.gpanel .ridebtn{bottom:4px;right:4px}
+</style>
+
+<style>
+.bar{display:none!important;grid-column:1/-1;grid-row:2;align-items:center;gap:14px;font-size:14px;font-weight:600;color:#cfd4da;border-top:1px solid #16191d;padding:0 6px;white-space:nowrap;overflow:hidden}
+.bar .sig{display:inline-flex;align-items:flex-end;gap:2px;height:14px}
+.bar .sig i{width:3px;background:#3a3f47;border-radius:1px}
+.bar .sig i:nth-child(1){height:5px}.bar .sig i:nth-child(2){height:8px}.bar .sig i:nth-child(3){height:11px}.bar .sig i:nth-child(4){height:14px}
+.bar .sig i.on{background:#f3f5f7}
+.bar .gps{display:flex;align-items:center;gap:8px;color:var(--mute);overflow:hidden;flex:1 1 0}
+.bar .gps #gpsTxt{overflow:hidden;text-overflow:ellipsis}
+.bar .clk{flex:none;font-size:16px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.bar .nm{color:var(--mute);overflow:hidden;text-overflow:ellipsis;flex:1 1 0;text-align:right}
+@container dash (max-width:820px) and (orientation:portrait){
+  .screen{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,.82fr) 1px minmax(0,1.18fr);row-gap:10px}
+  .cluster{grid-row:1;grid-column:1}
+  .divider{grid-row:2;grid-column:1;background:linear-gradient(90deg,transparent,#3a3f47 20%,#3a3f47 80%,transparent)}
+  .grip{width:140px;min-height:30px;height:30px}
+  .grip svg{transform:rotate(90deg)}
+  .screen.gm .grip svg{transform:rotate(-90deg)}
+  .screen.gm{grid-template-columns:minmax(0,1fr)}
+  .screen.gm .right{transform:translateY(112%)}
+  .gpanel{grid-row:3!important;grid-column:1!important}
+  .mach{margin-top:-26px;min-height:96px}
+  .right{grid-row:3;grid-column:1;min-height:0}
+  .bar{grid-row:4}
+  .bar .nm{display:none}
+  .npbar .t{display:none}
+  .bar .gps{flex:1 1 auto}
+}
+@container dash (max-height:380px){.zoom{gap:5px}.zoom button{width:38px;min-height:38px}.zoom svg{width:19px;height:19px}.ridebtn{min-height:44px;bottom:20px;font-size:15px}}
+@container dash (max-height:430px){.mode{font-size:15px}.odo{font-size:19px}.segs{height:12px}.bars{gap:4px;padding-bottom:4px}.tile{font-size:11px;gap:2px}.tile svg{width:20px;height:20px}}
+</style>
+  <footer class="bar">
+    <span class="gps"><span class="sig" id="sig"><i></i><i></i><i></i><i></i></span><span id="gpsTxt">Finding GPS…</span></span>
+    <span class="clk" id="clk">--:--</span>
+    <span class="nm" id="nmTxt">My Rancher</span>
+    <span class="npbar" id="npBar" hidden><span class="t" id="npBarT"></span><button type="button" data-yt="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button><button type="button" data-yt="play" aria-label="Play or pause"><svg viewBox="0 0 24 24" class="pp"><path d="M7 4v16l13-8z"/></svg></button><button type="button" data-yt="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button></span>
+  </footer>
+</main></div></div>
+<div class="pvbar" id="pvbar"><span>iPhone 18 Pro preview · <b id="pvSize">874 × 402</b> pt</span><button type="button" id="pvLand" class="sel">Sideways</button><button type="button" id="pvPort">Upright</button></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const APP_VERSION = '2026-12-04 r32';
+const PV = {on:false, scale:1};
+try{ PV.on = window.self !== window.top; }catch(e){ PV.on = true; }
+if (location.hash === '#phone') PV.on = true;
+if (PV.on){
+  document.documentElement.classList.add('pv');
+  const fit = () => {
+    const port = document.documentElement.classList.contains('port');
+    const w = port ? 402 : 874, h = port ? 874 : 402, pad = 24;
+    PV.scale = Math.min(1, (innerWidth - 32) / (w + pad), (innerHeight - 80) / (h + pad));
+    document.getElementById('phone').style.transform = 'scale(' + PV.scale + ')';
+    document.getElementById('phone').style.margin = (-(1 - PV.scale) * h / 2) + 'px ' + (-(1 - PV.scale) * w / 2) + 'px';
+    document.getElementById('pvSize').textContent = w + ' × ' + h;
+  };
+  const setO = port => {
+    document.documentElement.classList.toggle('port', port);
+    document.getElementById('pvLand').classList.toggle('sel', !port);
+    document.getElementById('pvPort').classList.toggle('sel', port);
+    fit();
+  };
+  document.getElementById('pvLand').addEventListener('click', () => setO(false));
+  document.getElementById('pvPort').addEventListener('click', () => setO(true));
+  addEventListener('resize', fit); fit();
+}
+{
+const $ = id => document.getElementById(id);
+const D = Math.PI / 180;
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('td_'+k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem('td_'+k, JSON.stringify(v)); return true; }catch(e){ return false; } }
+};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let toastT;
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(()=>t.classList.remove('show'), 2800); }
+const idb = {
+  db: null,
+  open(){ if (this.db) return this.db; this.db = new Promise((res, rej) => { const r = indexedDB.open('trail-dash', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
+  async get(k){ const db = await this.open(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
+  async set(k, v){ const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); },
+  async del(k){ const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+};
+
+/* ---------- name & clock ---------- */
+const rideName = () => store.get('name', 'My Rancher') || 'My Rancher';
+$('nmTxt').textContent = rideName();
+const tick = () => { $('clk').textContent = new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}); };
+tick(); const clockTimer = setInterval(tick, 10000);
+
+/* ---------- units & formatting ---------- */
+let metric = store.get('metric', false);
+const K = () => metric ? 3.6 : 2.23694;
+const distTxt = m => (m / (metric ? 1000 : 1609.344)).toFixed(1);
+const distU = () => metric ? 'km' : 'mi';
+const spdU = () => metric ? 'km/h' : 'mph';
+const altTxt = m => Math.round(m * (metric ? 1 : 3.28084)).toLocaleString() + (metric ? ' m' : ' ft');
+function dur(ms){ const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
+const avgMs = r => r.movingMs > 0 ? r.distM / (r.movingMs / 1000) : 0;
+const when = t => new Date(t).toLocaleDateString([], {weekday:'short', month:'short', day:'numeric'}) + ', ' + new Date(t).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+
+/* ---------- map ---------- */
+const LAYERS = [
+  {name:'Topo', url:'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}', max:16, attr:'USGS The National Map'},
+  {name:'Satellite', url:'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', max:16, attr:'USGS The National Map'}
+];
+const CACHE = 'trail-tiles-v1';
+const hasCache = 'caches' in window;
+async function tileBlobURL(url){
+  if (!hasCache) throw 0;
+  const c = await caches.open(CACHE);
+  let r = await c.match(url);
+  if (!r){ const net = await fetch(url, {mode:'cors'}); if (!net.ok) throw 0; await c.put(url, net.clone()); r = net; }
+  return URL.createObjectURL(await r.blob());
+}
+const CachedLayer = L.TileLayer.extend({
+  createTile(coords, done){
+    const img = document.createElement('img'); img.alt = '';
+    const url = this.getTileUrl(coords);
+    img.onload = () => { if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src); done(null, img); };
+    img.onerror = () => done(null, img);
+    tileBlobURL(url).then(u => img.src = u).catch(() => img.src = url);
+    return img;
+  }
+});
+const map = L.map('map', {zoomControl:false}).setView([44.30, -84.70], 14);
+let layerIdx = store.get('layer', 0) % LAYERS.length, base;
+function setLayer(i){
+  if (base) map.removeLayer(base);
+  const d = LAYERS[i];
+  base = new CachedLayer(d.url, {maxZoom:18, maxNativeZoom:d.max, attribution:d.attr}).addTo(map);
+  $('layerLbl').textContent = d.name;
+}
+setLayer(layerIdx);
+$('layerBtn').addEventListener('click', ()=>{ layerIdx = (layerIdx + 1) % LAYERS.length; store.set('layer', layerIdx); setLayer(layerIdx); });
+$('zin').addEventListener('click', ()=> map.zoomIn());
+$('zout').addEventListener('click', ()=> map.zoomOut());
+
+const meIcon = L.divIcon({className:'', html:'<div class="me" id="meDot"><i></i></div>', iconSize:[22,22], iconAnchor:[11,11]});
+const me = L.marker([0,0], {icon:meIcon, interactive:false});
+const trails = L.layerGroup().addTo(map);
+const viewLayer = L.layerGroup().addTo(map);
+const track = L.polyline([], {color:'#ff7a7a', weight:4, opacity:.95}).addTo(map);
+
+let follow = true;
+function setFollow(v){ follow = v; $('followBtn').classList.toggle('on', v); }
+$('followBtn').addEventListener('click', ()=>{ setFollow(!follow); if (follow && last) map.panTo([last.lat, last.lng]); });
+map.on('dragstart', ()=> setFollow(false));
+
+/* ---------- save area offline ---------- */
+const lon2x = (lon, z) => Math.floor((lon + 180) / 360 * 2 ** z);
+const lat2y = (lat, z) => { const r = lat * D; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z); };
+let saving = false;
+async function saveArea(){
+  if (saving) return;
+  if (!hasCache){ toast('Offline saving works in the hosted app'); return; }
+  const b = map.getBounds(), d = LAYERS[layerIdx], z0 = Math.max(10, map.getZoom() - 1), urls = [];
+  for (let z = z0; z <= d.max && urls.length < 2500; z++)
+    for (let x = lon2x(b.getWest(), z); x <= lon2x(b.getEast(), z); x++)
+      for (let y = lat2y(b.getNorth(), z); y <= lat2y(b.getSouth(), z); y++)
+        urls.push(d.url.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+  const list = urls.slice(0, 2500), total = list.length;
+  saving = true; let done = 0, fail = 0;
+  try{
+    const c = await caches.open(CACHE);
+    const worker = async () => {
+      while (list.length){
+        const u = list.pop();
+        try{ if (!(await c.match(u))){ const r = await fetch(u, {mode:'cors'}); if (r.ok) await c.put(u, r); else fail++; } }catch(e){ fail++; }
+        done++; if (done % 25 === 0) toast(`Saving map for offline… ${Math.round(done / total * 100)}%`);
+      }
+    };
+    await Promise.all(Array.from({length:6}, worker));
+    toast(fail ? `Saved ${done - fail} map tiles, ${fail} failed` : `Saved ${done} map tiles for offline`);
+  }catch(e){ toast('Could not save this area'); }
+  saving = false;
+}
+
+/* ---------- GPX trails ---------- */
+const TRAIL_STYLE = {color:'#ffb02e', weight:4, opacity:.9};
+function drawGPX(text){
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  const segs = [];
+  doc.querySelectorAll('trkseg, rte').forEach(s => {
+    const pts = [...s.querySelectorAll('trkpt, rtept')].map(p => [parseFloat(p.getAttribute('lat')), parseFloat(p.getAttribute('lon'))]).filter(p => isFinite(p[0]) && isFinite(p[1]));
+    if (pts.length > 1) segs.push(pts);
+  });
+  segs.forEach(p => L.polyline(p, TRAIL_STYLE).addTo(trails));
+  doc.querySelectorAll('wpt').forEach(w => {
+    const lat = parseFloat(w.getAttribute('lat')), lon = parseFloat(w.getAttribute('lon'));
+    if (isFinite(lat) && isFinite(lon)) L.circleMarker([lat, lon], {radius:6, color:'#fff', weight:2, fillColor:'#ffb02e', fillOpacity:1}).bindTooltip(w.querySelector('name')?.textContent || 'Waypoint').addTo(trails);
+  });
+  return segs;
+}
+store.get('gpx', []).forEach(drawGPX);
+async function loadGpx(input){
+  let all = [];
+  const kept = store.get('gpx', []);
+  for (const f of input.files){ const t = await f.text(); const segs = drawGPX(t); all = all.concat(segs); if (segs.length) kept.push(t); }
+  input.value = '';
+  if (!all.length){ toast('No trail lines found in that file'); return; }
+  setFollow(false);
+  map.fitBounds(L.latLngBounds(all.flat()), {padding:[30,30]});
+  toast(store.set('gpx', kept) ? 'Trails loaded and saved' : 'Trails loaded (too big to save)');
+  setView('map');
+}
+
+/* ---------- live position & ride ---------- */
+let last = null, speed = 0, heading = null, altM = null, gpsLabel = 'Finding GPS…', demoMode = false;
+let ride = null;
+function dist(a, b){ const R = 6371000, dLa = (b.lat - a.lat) * D, dLo = (b.lng - a.lng) * D;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * D) * Math.cos(b.lat * D) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
+function bearing(a, b){ const y = Math.sin((b.lng - a.lng) * D) * Math.cos(b.lat * D),
+  x = Math.cos(a.lat * D) * Math.sin(b.lat * D) - Math.sin(a.lat * D) * Math.cos(b.lat * D) * Math.cos((b.lng - a.lng) * D); return (Math.atan2(y, x) / D + 360) % 360; }
+const DIRS = ['N','NE','E','SE','S','SW','W','NW'];
+
+function buildDial(){
+  const full = metric ? 100 : 60, step = metric ? 20 : 10, minor = metric ? 10 : 5;
+  let h = '';
+  for (let v = 0; v <= full; v += minor){
+    const a = (135 + 270 * v / full) * D, maj = v % step === 0, c = Math.cos(a), sn = Math.sin(a), r2 = maj ? 90 : 86;
+    h += `<line x1="${(100 + 80 * c).toFixed(1)}" y1="${(100 + 80 * sn).toFixed(1)}" x2="${(100 + r2 * c).toFixed(1)}" y2="${(100 + r2 * sn).toFixed(1)}" stroke="${maj ? '#f3f5f7' : '#69707a'}" stroke-width="${maj ? 2.4 : 1.2}"/>`;
+    if (maj) h += `<text class="lbl" x="${(100 + 53 * c).toFixed(1)}" y="${(100 + 53 * sn + 4).toFixed(1)}" text-anchor="middle">${v}</text>`;
+  }
+  $('ticks').innerHTML = h;
+  // LED-style segments along the band, coloured orange -> red the same way as the gradient
+  const N = 30, stops = [[0,[255,160,32]],[.18,[255,100,20]],[.4,[255,42,26]],[1,[255,26,26]]];
+  const colAt = t => { for (let i = 1; i < stops.length; i++){ if (t <= stops[i][0]){ const [a,ca] = stops[i-1], [b,cb] = stops[i], k = (t - a) / (b - a); return 'rgb(' + ca.map((v,j) => Math.round(v + (cb[j] - v) * k)).join(',') + ')'; } } return 'rgb(255,26,26)'; };
+  let g = '';
+  for (let i = 0; i < N; i++){
+    const a0 = (135 + 270 * i / N + 1.4) * D, a1 = (135 + 270 * (i + 1) / N - 1.4) * D, r0 = 62, r1 = 76;
+    const p = (r, a) => (100 + r * Math.cos(a)).toFixed(2) + ' ' + (100 + r * Math.sin(a)).toFixed(2);
+    g += `<path data-c="${colAt((i + .5) / N)}" d="M${p(r0,a0)} L${p(r1,a0)} A${r1} ${r1} 0 0 1 ${p(r1,a1)} L${p(r0,a1)} A${r0} ${r0} 0 0 0 ${p(r0,a0)}Z" fill="#1c2026"/>`;
+  }
+  $('segG').innerHTML = g;
+}
+/* ---------- segmented (7-segment LED) speed digits ---------- */
+const SEGW = 56, SEGH = 100, SEGT = 11, SEGG = 1.6, SEGP = 14;
+const SEG_DIGITS = ['abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg'];
+function segPolys(ox){
+  const W = SEGW, H = SEGH, T = SEGT, g = SEGG, h2 = H / 2, x = v => (ox + v).toFixed(1);
+  const hz = y => `${x(T/2+g)},${y} ${x(T+g)},${y-T/2} ${x(W-T-g)},${y-T/2} ${x(W-T/2-g)},${y} ${x(W-T-g)},${y+T/2} ${x(T+g)},${y+T/2}`;
+  const vt = (cx, y0, y1) => `${x(cx)},${y0+g} ${x(cx+T/2)},${y0+T/2+g} ${x(cx+T/2)},${y1-T/2-g} ${x(cx)},${y1-g} ${x(cx-T/2)},${y1-T/2-g} ${x(cx-T/2)},${y0+T/2+g}`;
+  return {a:hz(T/2), g:hz(h2), d:hz(H-T/2), f:vt(T/2,T/2,h2), b:vt(W-T/2,T/2,h2), e:vt(T/2,h2,H-T/2), c:vt(W-T/2,h2,H-T/2)};
+}
+let seg7Cells = 0, seg7Last = '';
+function seg7(n){
+  const el = $('seg7'), str = String(Math.max(0, Math.min(999, n))), cells = str.length;   // 1, 2 or 3 digits, always centred
+  if (cells !== seg7Cells){
+    seg7Cells = cells;
+    const w = cells * SEGW + (cells - 1) * SEGP;
+    el.setAttribute('viewBox', `-4 -2 ${w + 8} ${SEGH + 4}`);
+    let h = '<g transform="skewX(-7) translate(7 0)">';
+    for (let i = 0; i < cells; i++){
+      const p = segPolys(i * (SEGW + SEGP));
+      for (const k of 'abcdefg') h += `<polygon data-s="${i}${k}" class="off" points="${p[k]}"/>`;
+    }
+    el.innerHTML = h + '</g>'; seg7Last = '';
+  }
+  const pad = str.padStart(cells, ' ');
+  if (pad === seg7Last) return; seg7Last = pad;
+  for (const poly of el.querySelectorAll('polygon')){
+    const i = +poly.dataset.s[0], k = poly.dataset.s[1], ch = pad[i];
+    poly.setAttribute('class', ch !== ' ' && SEG_DIGITS[+ch].includes(k) ? 'on' : 'off');
+  }
+}
+function render(){
+  const k = K(), s = speed * k, full = metric ? 100 : 60, f = v => Math.max(0, Math.min(1, v / full));
+  $('spd').textContent = Math.round(s < .8 ? 0 : s);
+  if ($('dial').dataset.digits === 'seg') seg7(Math.round(s < .8 ? 0 : s));
+  $('unit').textContent = spdU();
+  $('tripU').textContent = distU();
+  const fr = f(s < .8 ? 0 : s), da = (fr * 100).toFixed(1) + ' 100';
+  $('arc').setAttribute('stroke-dasharray', da);
+  const gs = $('dial').dataset.gs;
+  if (gs === 'segments'){ const segs = $('segG').children, lit = Math.round(fr * segs.length); for (let i = 0; i < segs.length; i++) segs[i].setAttribute('fill', i < lit ? segs[i].dataset.c : '#1c2026'); }
+  if (gs === 'slim'){ const ta = (135 + 270 * fr) * D; $('tip').setAttribute('cx', (100 + 69 * Math.cos(ta)).toFixed(1)); $('tip').setAttribute('cy', (100 + 69 * Math.sin(ta)).toFixed(1)); }
+  if (gs === 'needle') $('needle').style.transform = `rotate(${(135 + 270 * fr).toFixed(1)}deg)`;
+  $('trip').textContent = distTxt(ride ? ride.distM : 0);
+  const mt = $('maxTick');
+  $('mode').classList.toggle('live', !!ride);
+  $('modeStats').hidden = !ride;
+  if (ride){
+    $('modeTxt').textContent = demoMode ? 'Demo' : 'Riding';
+    $('modeTime').textContent = dur(Date.now() - ride.start);
+    $('max').textContent = Math.round(ride.maxMs * k);
+    $('avg').textContent = Math.round(avgMs(ride) * k);
+    const ang = (135 + 270 * f(ride.maxMs * k)) * D;
+    mt.setAttribute('cx', (100 + 69 * Math.cos(ang)).toFixed(1)); mt.setAttribute('cy', (100 + 69 * Math.sin(ang)).toFixed(1));
+    mt.setAttribute('opacity', ride.maxMs > .5 ? '1' : '0');
+  } else {
+    $('modeTxt').textContent = 'Ready'; $('modeTime').textContent = '';
+    mt.setAttribute('opacity', '0');
+  }
+  $('cmp').firstChild.nodeValue = heading == null ? '--' : DIRS[Math.round(heading / 45) % 8];
+  $('cmpDeg').textContent = heading == null ? 'heading' : Math.round(heading) + '°';
+  $('gpsTxt').textContent = gpsLabel + (altM != null ? ' · Elev ' + altTxt(altM) : '');
+  const d = document.getElementById('meDot'); if (d && heading != null) d.style.transform = `rotate(${heading}deg)`;
+}
+
+function update(p){
+  const pt = {lat:p.lat, lng:p.lng, t:p.t};
+  let raw = p.speed;
+  const good = p.acc == null || p.acc < 35;
+  if (last){
+    const dm = dist(last, pt), dt = (pt.t - last.t) / 1000;
+    if (raw == null || raw < 0) raw = dt > 0 ? dm / dt : 0;
+    if (dm > 3 && good && (p.heading == null || isNaN(p.heading))) heading = bearing(last, pt);
+    if (ride && dt > 0){
+      if (speed > .8) ride.movingMs += Math.min(dt, 5) * 1000;
+      if (dm > 3 && good){
+        ride.distM += dm;
+        ride.pts.push([+pt.lat.toFixed(6), +pt.lng.toFixed(6), pt.t, p.alt == null ? null : Math.round(p.alt * 10) / 10]);
+        track.addLatLng([pt.lat, pt.lng]);
+      }
+    }
+  } else { me.addTo(map); map.setView([pt.lat, pt.lng], 15); }
+  if (p.heading != null && !isNaN(p.heading) && (raw || 0) > 1) heading = p.heading;
+  speed = speed * .45 + (raw || 0) * .55;
+  if (p.alt != null) altM = p.alt;
+  if (ride){
+    if (speed > ride.maxMs && (p.acc == null || p.acc < 25)) ride.maxMs = speed;
+    if (p.alt != null && good){
+      if (ride.altRef == null) ride.altRef = p.alt;
+      else if (p.alt - ride.altRef > 4){ ride.gainM += p.alt - ride.altRef; ride.altRef = p.alt; }
+      else if (ride.altRef - p.alt > 4) ride.altRef = p.alt;
+    }
+  }
+  if (!last || dist(last, pt) > 3) last = pt; else last.t = pt.t;
+  me.setLatLng([pt.lat, pt.lng]);
+  if (follow) map.panTo([pt.lat, pt.lng], {animate:true, duration:.6});
+  render();
+}
+
+/* ---------- GPS or demo ---------- */
+function setStatus(n, txt){ [...$('sig').children].forEach((b, i) => b.classList.toggle('on', i < n)); gpsLabel = txt; render(); }
+let demoTimer = null, gotFix = false;
+const DEMO_C = [44.30, -84.70];
+const demoPt = r => [DEMO_C[0] + .006 * Math.sin(r) + .0015 * Math.sin(3 * r), DEMO_C[1] + .009 * Math.cos(r) + .002 * Math.cos(5 * r)];
+function startDemo(reason){
+  if (demoTimer || gotFix) return;
+  demoMode = true;
+  setStatus(0, reason + ' — demo');
+  $('demoTag').style.display = 'block';
+  const route = []; for (let i = 0; i <= 360; i += 3) route.push(demoPt(i * D));
+  L.polyline(route, {...TRAIL_STYLE, opacity:.5}).addTo(trails);
+  let a = 0, t = Date.now();
+  demoTimer = setInterval(()=>{
+    const v = 7 + 4 * Math.sin(a * 3) + Math.random() * 1.2;
+    a += v / 1500; t += 1000;
+    const [lat, lng] = demoPt(a % (2 * Math.PI));
+    update({lat, lng, t, speed:null, alt:340 + 25 * Math.sin(a * 2), acc:5, heading:null});
+  }, 1000);
+}
+if ('geolocation' in navigator){
+  try{
+    navigator.geolocation.watchPosition(pos => {
+      if (demoTimer){ clearInterval(demoTimer); demoTimer = null; demoMode = false; $('demoTag').style.display = 'none'; last = null; }
+      gotFix = true;
+      const c = pos.coords;
+      setStatus(c.accuracy < 10 ? 4 : c.accuracy < 20 ? 3 : c.accuracy < 50 ? 2 : 1, `GPS ±${Math.round(c.accuracy * (metric ? 1 : 3.28084))} ${metric ? 'm' : 'ft'}`);
+      update({lat:c.latitude, lng:c.longitude, t:pos.timestamp, speed:c.speed, heading:c.heading, alt:c.altitude, acc:c.accuracy});
+    }, err => startDemo(err.code === 1 ? 'Location blocked' : 'No GPS signal'), {enableHighAccuracy:true, maximumAge:0, timeout:15000});
+  }catch(e){ startDemo('Location unavailable'); }
+  setTimeout(()=>{ if (!gotFix) startDemo('No GPS yet'); }, 6000);
+} else startDemo('Location unavailable');
+
+/* ---------- pitch & roll from the phone ---------- */
+const vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const vsub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const vscl = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const vlen = a => Math.hypot(a[0], a[1], a[2]);
+const vnorm = a => vscl(a, 1 / (vlen(a) || 1));
+const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// World "up" expressed in the phone's own axes, from the W3C beta/gamma angles.
+const upVec = (b, g) => [-Math.cos(b * D) * Math.sin(g * D), Math.sin(b * D), Math.cos(b * D) * Math.cos(g * D)];
+let orientOn = false, frame = null, calAt = 0, pitch = 0, roll = 0, lastOrientT = 0;
+const shown = {p:0, r:0};
+function calibrate(u){
+  // Treat the phone's current attitude as "machine level". Forward = away from the screen, flattened.
+  const Up = vnorm(u);
+  let F = vsub([0, 0, 1], vscl(Up, Up[2]));
+  F = vlen(F) < .35 ? vsub([0, 1, 0], vscl(Up, Up[1])) : vscl(F, -1);
+  F = vnorm(F);
+  frame = {Up, F, R: vcross(F, Up)};
+  pitch = roll = 0;
+}
+function onOrient(e){
+  if (e.beta == null || e.gamma == null) return;
+  lastOrientT = Date.now();
+  if (!ride) return;
+  const u = upVec(e.beta, e.gamma);
+  if (calAt && Date.now() >= calAt){ calibrate(u); calAt = 0; }
+  if (!frame) return;
+  const uu = vdot(u, frame.Up);
+  const p = Math.atan2(vdot(u, frame.F), uu) / D, r = Math.atan2(-vdot(u, frame.R), uu) / D;
+  pitch += (p - pitch) * .2; roll += (r - roll) * .2;
+}
+async function enableOrientation(){
+  if (orientOn) return true;
+  try{
+    if (typeof DeviceOrientationEvent === 'undefined') return false;
+    if (typeof DeviceOrientationEvent.requestPermission === 'function'){
+      const st = await DeviceOrientationEvent.requestPermission();
+      if (st !== 'granted') return false;
+    }
+    window.addEventListener('deviceorientation', onOrient);
+    orientOn = true; return true;
+  }catch(e){ return false; }
+}
+function level(delay){ frame = null; calAt = Date.now() + delay; }
+['pitchSegs', 'rollSegs'].forEach(id => { $(id).innerHTML = '<i></i>'.repeat(15); });
+const tiltTimer = setInterval(()=>{
+  let tp = 0, tr = 0;
+  if (ride){
+    if (frame && Date.now() - lastOrientT < 1500){ tp = pitch; tr = roll; }
+    else if (demoMode){ const t = Date.now() / 1000; tp = 7 * Math.sin(t / 2.7) + 3 * Math.sin(t * 1.3); tr = 6 * Math.sin(t / 2.1); }
+    ride.maxPitch = Math.max(ride.maxPitch, Math.abs(tp));
+    ride.maxRoll = Math.max(ride.maxRoll, Math.abs(tr));
+  }
+  shown.p += (tp - shown.p) * .4; shown.r += (tr - shown.r) * .4;
+  const fmt = v => (v > .5 ? '+' : v < -.5 ? '−' : '') + Math.abs(Math.round(v)) + '°';
+  const lvl = v => Math.abs(v) > 30 ? 'bad' : Math.abs(v) > 20 ? 'warn' : '';
+  const segs = (el, v) => { const n = Math.round(Math.max(-7, Math.min(7, v / 40 * 7))), c = lvl(v) || 'on';
+    for (let i = 0; i < 15; i++){ const k = i - 7; el.children[i].className = k === 0 ? 'c' : ((n > 0 && k > 0 && k <= n) || (n < 0 && k < 0 && k >= n)) ? c : ''; } };
+  segs($('pitchSegs'), shown.p); segs($('rollSegs'), shown.r);
+  $('pitchV').textContent = fmt(shown.p); $('pitchV').className = lvl(shown.p);
+  $('rollV').textContent = fmt(shown.r); $('rollV').className = lvl(shown.r);
+  const atv = document.getElementById('atv');
+  if (atv) atv.style.transform = `rotate(${(-shown.p).toFixed(2)}deg)`;
+  const gp = document.getElementById('gPitch');
+  if (gp){
+    gp.textContent = fmt(shown.p); gp.className = lvl(shown.p);
+    $('gRoll').textContent = fmt(shown.r); $('gRoll').className = lvl(shown.r);
+    segs($('gPitchSegs'), shown.p); segs($('gRollSegs'), shown.r);
+    $('atvRear').style.transform = `perspective(700px) rotateX(${(-shown.p).toFixed(2)}deg) rotate(${shown.r.toFixed(2)}deg)`;
+  }
+}, 100);
+$('mach').addEventListener('click', async ()=>{
+  if (!ride) return;
+  const ok = await enableOrientation();
+  if (!ok){ toast('Tilt sensor not available here'); return; }
+  level(600); toast('Re-leveled — hold steady');
+});
+
+/* ---------- 3D model (GLB) ---------- */
+function loadScript(src){ return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+let threeReady = null;
+function getThree(){
+  if (!threeReady) threeReady = loadScript('https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js')
+    .then(() => loadScript('https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js'));
+  return threeReady;
+}
+let modelLoaded = false, spin = null, facing = store.get('facing', 0);
+async function showModel(buf){
+  await getThree();
+  const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(buf, '', res, rej));
+  if (spin) spin.stop();
+  let art = gmode ? $('bigArt') : $('art');
+  $('art').innerHTML = ''; $('bigArt').classList.add('has3d');
+  const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  art.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2e35, 1.1));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.3); sun.position.set(3, 5, 4); scene.add(sun);
+  const rim = new THREE.DirectionalLight(0xff6a5a, .7); rim.position.set(-4, 2, -3); scene.add(rim);
+  const obj = gltf.scene;
+  const box = new THREE.Box3().setFromObject(obj);
+  obj.position.sub(box.getCenter(new THREE.Vector3()));
+  // view (turntable / 3-quarter view) > tilt (pitch about Z, roll about X; forward = +X) > face (user's facing fix) > model
+  const view = new THREE.Group(), tilt = new THREE.Group(), face = new THREE.Group();
+  face.add(obj); tilt.add(face); view.add(tilt); scene.add(view);
+  tilt.rotation.order = 'ZXY';
+  const sz = box.getSize(new THREE.Vector3()), r = sz.length() / 2 || 1, rRear = Math.hypot(sz.y, sz.z) / 2 * 1.08 || r;
+  const cam = new THREE.PerspectiveCamera(30, 1, r / 100, r * 100);
+  function fit(){
+    const w = art.clientWidth, h = art.clientHeight; if (!w || !h) return;
+    renderer.setSize(w, h, false); cam.aspect = w / h;
+    const rr = gmode ? rRear : r;
+    const d = rr / Math.sin(15 * D) * (cam.aspect < 1 ? 1 / cam.aspect : 1) * (gmode ? 1.15 : .74);
+    cam.position.set(0, d * (gmode ? .3 : .22), d); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix();
+  }
+  const modelRo = new ResizeObserver(fit); modelRo.observe(art); fit();
+  let raf = 0, prev = 0;
+  function draw(t){
+    raf = requestAnimationFrame(draw);
+    if (t - prev < 33) return;
+    const dt = prev ? t - prev : 0; prev = t;
+    face.rotation.y = facing * Math.PI / 2;
+    if (gmode || ride){        // gauges mode: rear view; riding: front three-quarter view
+      const tgt = gmode ? Math.PI / 2 : -0.55;
+      let a = view.rotation.y % (2 * Math.PI), dlt = tgt - a; dlt = ((dlt + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+      view.rotation.y = a + dlt * .1;
+    } else view.rotation.y += dt * .00018;   // standby: slow turntable, about one turn every 35 s
+    tilt.rotation.z = shown.p * D; tilt.rotation.x = shown.r * D;
+    renderer.render(scene, cam);
+  }
+  raf = requestAnimationFrame(draw);
+  spin = { stop(){ cancelAnimationFrame(raf); modelRo.disconnect(); renderer.dispose(); },
+    attach(){ art = gmode ? $('bigArt') : $('art'); art.appendChild(renderer.domElement); modelRo.disconnect(); modelRo.observe(art); fit(); } };
+  modelLoaded = true;
+}
+async function loadModelFile(f){
+  if (!/\.glb$/i.test(f.name)){ toast('Export your scan as a .glb file'); return; }
+  toast('Loading 3D model…');
+  try{
+    const buf = await f.arrayBuffer();
+    await showModel(buf);
+    try{ await idb.set('model', buf); toast('3D model saved — use Turn model if it faces the wrong way'); }catch(err){ toast('Model shown (could not save)'); }
+    if ($('sheetTitle').textContent === 'Vehicle') showVehicle();
+  }catch(err){ toast('Could not open that model'); }
+}
+(async () => {
+  try{ const saved = await idb.get('model'); if (saved){ await showModel(saved); return; } }catch(e){}
+  try{ const r = await fetch('rancher.glb', {cache:'no-cache'}); if (r.ok) await showModel(await r.arrayBuffer()); }catch(e){}
+})();
+
+/* ---------- keep screen awake ---------- */
+let lock = null, wantLock = false;
+async function getLock(){
+  if (!('wakeLock' in navigator)) return false;
+  try{
+    lock = await navigator.wakeLock.request('screen'); wantLock = true;
+    wakeUI();
+    lock.addEventListener('release', wakeUI);
+    return true;
+  }catch(e){ return false; }
+}
+const wakeOn = () => !!(lock && !lock.released);
+function wakeUI(){ const b = document.getElementById('wakeToggle'); if (b){ b.textContent = wakeOn() ? 'On' : 'Off'; b.classList.toggle('sel', wakeOn()); } }
+async function toggleWake(){
+  if (!('wakeLock' in navigator)){ toast('Set Auto-Lock to Never in iPhone Settings'); return; }
+  if (wakeOn()){ wantLock = false; lock.release(); lock = null; wakeUI(); }
+  else if (!(await getLock())) toast('Screen lock not available here');
+}
+document.addEventListener('visibilitychange', ()=>{
+  if (document.visibilityState === 'visible'){ if (wantLock) getLock(); }
+  else if (ride) saveActive();
+});
+
+/* ---------- start / end ride ---------- */
+let rideIndex = store.get('rides', []);
+const rideBtn = $('rideBtn');
+function setRideBtn(){
+  rideBtn.classList.toggle('live', !!ride); rideBtn.classList.toggle('go', !ride); rideBtn.classList.remove('arm');
+  $('rideLbl').textContent = ride ? 'End ride' : 'Start ride';
+}
+function saveActive(){ if (ride) idb.set('active', ride).catch(()=>{}); }
+const persistTimer = setInterval(saveActive, 15000);
+const rideClock = setInterval(()=>{ if (ride) render(); }, 1000);
+let endArm = 0;
+rideBtn.addEventListener('click', async ()=>{
+  if (!ride){
+    if (!lock || lock.released) getLock();
+    const okOrient = await enableOrientation();
+    ride = {id: Date.now().toString(36), start: Date.now(), distM:0, movingMs:0, maxMs:0, gainM:0, altRef:null, maxPitch:0, maxRoll:0, pts:[]};
+    if (last) ride.pts.push([+last.lat.toFixed(6), +last.lng.toFixed(6), Date.now(), altM == null ? null : Math.round(altM * 10) / 10]);
+    track.setLatLngs(last ? [[last.lat, last.lng]] : []);
+    viewLayer.clearLayers(); closeSheet();
+    level(900); setFollow(true); setRideBtn(); render(); saveActive();
+    toast(okOrient ? 'Ride started — leveling, hold steady' : (demoMode ? 'Demo ride started' : 'Ride started (no tilt sensor)'));
+    return;
+  }
+  if (!endArm){
+    rideBtn.classList.add('arm'); $('rideLbl').textContent = 'Tap to end';
+    endArm = setTimeout(()=>{ endArm = 0; setRideBtn(); }, 3000);
+    return;
+  }
+  clearTimeout(endArm); endArm = 0;
+  const done = ride; ride = null; done.end = Date.now(); delete done.altRef;
+  setRideBtn(); render();
+  const summary = {id:done.id, start:done.start, end:done.end, distM:done.distM, movingMs:done.movingMs, maxMs:done.maxMs, gainM:done.gainM, maxPitch:done.maxPitch, maxRoll:done.maxRoll, n:done.pts.length};
+  rideIndex.unshift(summary); store.set('rides', rideIndex);
+  viewing = done;
+  try{ await idb.set('ride:' + done.id, done); await idb.del('active'); }catch(e){ toast('Ride shown, but storage is full'); }
+  showSummary(summary, true);
+});
+(async () => {
+  try{
+    const a = await idb.get('active');
+    if (a && !ride){
+      ride = a; ride.altRef = null;
+      track.setLatLngs(a.pts.map(p => [p[0], p[1]]));
+      setRideBtn(); render();
+      toast('Ride resumed — tap your machine to re-level');
+    }
+  }catch(e){}
+})();
+
+/* ---------- saved rides ---------- */
+let viewing = null;
+let sheetPausedMusic = false;
+function openSheet(title, html){ if (panelOpen()) hideMusicPanel(); view = title === 'Vehicle' ? 'vehicle' : 'rides'; viewUI();
+  if (musicShown && !sheetPausedMusic && $('mapwrap').clientWidth < 480){
+    sheetPausedMusic = playing() ? 'play' : 'idle'; musicShown = false;
+    if (sheetPausedMusic === 'play'){ yt.pauseVideo(); toast('Music paused while this panel is open'); }
+    placePlayer();
+  } $('sheetTitle').textContent = title; $('sheetBody').innerHTML = html; $('sheet').classList.add('open'); }
+function closeSheet(){ $('sheet').classList.remove('open');
+  if (sheetPausedMusic){ const resume = sheetPausedMusic === 'play'; sheetPausedMusic = false; musicShown = true; placePlayer(); if (resume && yt && yt.playVideo) yt.playVideo(); }
+}
+$('sheetClose').addEventListener('click', ()=> setView('map'));
+function showList(){
+  const k = K();
+  openSheet('Rides', rideIndex.length
+    ? '<div class="list">' + rideIndex.map(s => `<button class="item" data-act="open" data-id="${esc(s.id)}"><span class="d">${esc(when(s.start))}</span><span class="k">${distTxt(s.distM)} ${distU()}</span><span class="m">${dur(s.end - s.start)} · max ${Math.round(s.maxMs * k)} ${spdU()}</span></button>`).join('') + '</div>'
+    : '<p class="empty">No saved rides yet. Tap <b>Start ride</b> on the map, and when you end the ride it is saved here with its track and stats.</p>');
+}
+function showSummary(s, fresh){
+  const k = K();
+  const stat = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
+  openSheet(fresh ? 'Ride saved' : 'Ride',
+    `<div class="when">${esc(when(s.start))}</div>
+     <div class="sgrid">
+       ${stat(distTxt(s.distM) + ' ' + distU(), 'Distance')}
+       ${stat(dur(s.end - s.start), 'Total time')}
+       ${stat(dur(s.movingMs), 'Moving time')}
+       ${stat(Math.round(avgMs(s) * k) + ' ' + spdU(), 'Avg moving speed')}
+       ${stat(Math.round(s.maxMs * k) + ' ' + spdU(), 'Top speed')}
+       ${stat(altTxt(s.gainM), 'Climbed')}
+       ${stat(Math.round(s.maxPitch) + '°', 'Steepest pitch')}
+       ${stat(Math.round(s.maxRoll) + '°', 'Most roll')}
+     </div>
+     <div class="acts">
+       <button type="button" data-act="gpx" data-id="${esc(s.id)}">Share GPX</button>
+       <button type="button" data-act="list">All rides</button>
+       <button type="button" class="del" data-act="del" data-id="${esc(s.id)}">Delete</button>
+     </div>`);
+  if (viewing && viewing.id === s.id) drawViewing();
+}
+function drawViewing(){
+  viewLayer.clearLayers();
+  const ll = viewing.pts.map(p => [p[0], p[1]]);
+  if (ll.length < 2) return;
+  L.polyline(ll, {color:'#c084fc', weight:5, opacity:.9}).addTo(viewLayer);
+  L.circleMarker(ll[0], {radius:6, color:'#fff', weight:2, fillColor:'#4ade80', fillOpacity:1}).addTo(viewLayer);
+  L.circleMarker(ll[ll.length - 1], {radius:6, color:'#fff', weight:2, fillColor:'#e5312b', fillOpacity:1}).addTo(viewLayer);
+  setFollow(false);
+  map.fitBounds(L.latLngBounds(ll), {padding:[30, 30], paddingBottomRight:[Math.min(380, map.getSize().x * .5), 30]});
+}
+function gpxText(r){
+  const name = esc(rideName() + ' — ' + when(r.start));
+  const pts = r.pts.map(p => `<trkpt lat="${p[0]}" lon="${p[1]}">${p[3] == null ? '' : `<ele>${p[3]}</ele>`}<time>${new Date(p[2]).toISOString()}</time></trkpt>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Trail Dash" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${name}</name><time>${new Date(r.start).toISOString()}</time></metadata>\n<trk><name>${name}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
+}
+function fileName(t){ const d = new Date(t), p = n => String(n).padStart(2, '0');
+  return `Ride ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}.gpx`; }
+async function shareGPX(){
+  if (!viewing){ toast('Still loading that ride — try again'); return; }
+  const name = fileName(viewing.start), text = gpxText(viewing);
+  try{
+    const file = new File([text], name, {type:'application/gpx+xml'});
+    if (navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:name}); return; }
+  }catch(e){ if (e && e.name === 'AbortError') return; }
+  try{
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], {type:'application/gpx+xml'})); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=> URL.revokeObjectURL(a.href), 5000);
+    toast('GPX exported');
+  }catch(e){ toast('Export works in the hosted app'); }
+}
+$('sheetBody').addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act, id = b.dataset.id;
+  if (act === 'list') return showList();
+  if (act === 'turn'){ facing = (facing + 1) % 4; store.set('facing', facing); return; }
+  if (act === 'units') return setUnits(b.dataset.v === '1');
+  if (act === 'wake') return toggleWake();
+  if (act === 'digits'){ $('dial').dataset.digits = b.dataset.v; store.set('digits', b.dataset.v); render(); return showVehicle(); }
+  if (act === 'gstyle'){ $('dial').dataset.gs = b.dataset.v; store.set('gstyle', b.dataset.v); render(); return showVehicle(); }
+  if (act === 'save'){ setView('map'); return saveArea(); }
+  if (act === 'gpx') return shareGPX();
+  if (act === 'open'){
+    const s = rideIndex.find(x => x.id === id); if (!s) return;
+    viewing = null; showSummary(s, false);
+    try{ viewing = await idb.get('ride:' + id); if (viewing) drawViewing(); else toast('Track data missing for this ride'); }catch(err){ toast('Could not load that ride'); }
+    return;
+  }
+  if (act === 'del'){
+    if (!b.classList.contains('arm')){ b.classList.add('arm'); b.textContent = 'Tap again to delete'; setTimeout(()=>{ b.classList.remove('arm'); b.textContent = 'Delete'; }, 3000); return; }
+    rideIndex = rideIndex.filter(x => x.id !== id); store.set('rides', rideIndex);
+    try{ await idb.del('ride:' + id); }catch(err){}
+    if (viewing && viewing.id === id){ viewing = null; viewLayer.clearLayers(); }
+    toast('Ride deleted'); showList();
+  }
+});
+
+/* ---------- vehicle & units ---------- */
+function showVehicle(){
+  openSheet('Vehicle', `<label class="field"><span>Name</span><input id="nameIn" type="text" maxlength="40" value="${esc(rideName())}"></label>
+    <div class="field"><span>3D model</span><div class="acts"><label class="btn">Load .glb scan<input id="modelIn" type="file" accept=".glb,model/gltf-binary" hidden></label>${modelLoaded ? '<button type="button" data-act="turn">Turn model</button>' : ''}</div></div>
+    <div class="field"><span>Speedometer style</span><div class="acts">${['classic','segments','slim','needle'].map(k => `<button type="button" data-act="gstyle" data-v="${k}" class="${$('dial').dataset.gs === k ? 'sel' : ''}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div></div>
+    <div class="field"><span>Speed digits</span><div class="acts"><button type="button" data-act="digits" data-v="seg" class="${$('dial').dataset.digits === 'seg' ? 'sel' : ''}">Segmented</button><button type="button" data-act="digits" data-v="font" class="${$('dial').dataset.digits !== 'seg' ? 'sel' : ''}">Regular</button></div></div>
+    <div class="field"><span>Units</span><div class="acts"><button type="button" data-act="units" data-v="0" class="${metric ? '' : 'sel'}">mph · mi · ft</button><button type="button" data-act="units" data-v="1" class="${metric ? 'sel' : ''}">km/h · km · m</button></div></div>
+    <div class="field"><span>Map</span><div class="acts"><label class="btn">Load trail file (GPX)<input id="gpxIn" type="file" accept=".gpx,application/gpx+xml,text/xml" multiple hidden></label><button type="button" data-act="save">Save map area offline</button></div></div>
+    <div class="field"><span>Keep screen on (also turns on when a ride starts)</span><div class="acts"><button type="button" id="wakeToggle" data-act="wake" class="${wakeOn() ? 'sel' : ''}">${wakeOn() ? 'On' : 'Off'}</button></div></div>
+    <p class="note">Trail Dash version <b>${APP_VERSION}</b>.</p>
+    <p class="note">Save map area offline saves whatever the map was showing — zoom to your riding area first. During a ride, tap the machine in the cluster to re-level it. Tap the speed dial to switch units.</p>`);
+}
+function setUnits(m){
+  metric = m; store.set('metric', metric); buildDial(); render();
+  if (!$('sheet').classList.contains('open')) return;
+  const t = $('sheetTitle').textContent;
+  if (t === 'Rides') showList();
+  else if (t === 'Vehicle') showVehicle();
+  else if (viewing){ const s = rideIndex.find(x => x.id === viewing.id); if (s) showSummary(s, false); }
+}
+$('spdBox').addEventListener('click', ()=> setUnits(!metric));
+$('sheetBody').addEventListener('input', e => {
+  if (e.target.id === 'nameIn'){ store.set('name', e.target.value.trim()); $('nmTxt').textContent = rideName(); }
+});
+$('sheetBody').addEventListener('change', e => {
+  if (e.target.id === 'gpxIn'){ loadGpx(e.target); return; }
+  if (e.target.id === 'modelIn'){ const f = e.target.files[0]; e.target.value = ''; if (f) loadModelFile(f); }
+});
+
+$('dial').dataset.gs = store.get('gstyle', 'classic');
+$('dial').dataset.digits = store.get('digits', 'seg');
+buildDial();
+
+/* ---------- music: YouTube embedded player ---------- */
+let playlists = store.get('pls', []), yt = null, ytReady = null, musicShown = false, shuffle = store.get('shuffle', false), npTitle = '', npArtist = '';
+const ICON = {play:'<path d="M7 4v16l13-8z"/>', pause:'<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>'};
+function loadYT(){
+  if (!ytReady) ytReady = new Promise((res, rej) => {
+    window.onYouTubeIframeAPIReady = res;
+    const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.onerror = rej; document.head.appendChild(sc);
+    setTimeout(()=> rej(new Error('timeout')), 15000);
+  }).catch(e => { ytReady = null; throw e; });
+  return ytReady;
+}
+const panelOpen = () => $('mpanel').classList.contains('open');
+function placePlayer(){
+  const wrap = $('mapwrap'), host = $('ytBox').parentElement, box = $('ytBox'), card = $('cardSlot');
+  wrap.classList.toggle('music', musicShown && !panelOpen());
+  card.hidden = !musicShown || panelOpen();
+  const slot = panelOpen() ? $('npSlot') : (musicShown ? $('cardPlayer') : null);
+  $('npSlot').textContent = yt ? '' : 'Pick a playlist to start';
+  if (!slot || !yt){ box.hidden = true; return; }
+  const w = host.getBoundingClientRect(), r = slot.getBoundingClientRect();
+  box.hidden = false;
+  const k = PV.scale;
+  Object.assign(box.style, {left:(r.left - w.left) / k + 'px', top:(r.top - w.top) / k + 'px', width:r.width / k + 'px', height:r.height / k + 'px'});
+}
+const playing = () => !!(yt && yt.getPlayerState && yt.getPlayerState() === 1);
+function npUI(){
+  if (yt && yt.getVideoData){ const d = yt.getVideoData() || {}; npTitle = d.title || ''; npArtist = (d.author || '').replace(/ - Topic$/, ''); }
+  const icon = playing() ? ICON.pause : ICON.play;
+  document.querySelectorAll('svg.pp').forEach(sv => sv.innerHTML = icon);
+  $('npBar').hidden = !yt; $('nmTxt').hidden = !!yt;
+  $('npBarT').textContent = npTitle ? npTitle + (npArtist ? ' · ' + npArtist : '') : '';
+  const t = document.getElementById('npT'), a = document.getElementById('npA');
+  if (t){ t.textContent = npTitle || (yt ? 'Loading…' : 'Nothing playing'); a.textContent = npArtist; }
+}
+const npTimer = setInterval(()=>{ if (yt) npUI(); }, 2000);
+function ytCmd(c){
+  if (!yt || !yt.playVideo) return;
+  if (c === 'play'){ if (playing()) yt.pauseVideo(); else { musicShown = true; placePlayer(); yt.playVideo(); } }
+  else if (c === 'next') yt.nextVideo();
+  else if (c === 'prev') yt.previousVideo();
+  else if (c === 'shuffle'){ shuffle = !shuffle; store.set('shuffle', shuffle); yt.setShuffle(shuffle); const b = document.getElementById('shufBtn'); if (b) b.classList.toggle('sel', shuffle); }
+  setTimeout(npUI, 300);
+}
+function parseList(text){
+  const t = text.trim(), m = t.match(/[?&]list=([A-Za-z0-9_-]+)/);
+  if (m) return m[1];
+  return /^[A-Za-z0-9_-]{10,}$/.test(t) ? t : null;
+}
+async function playList(id){
+  if (id === 'LM' || id === 'LL'){ toast('Liked songs are private — copy them to an unlisted playlist'); return; }
+  toast('Loading YouTube…');
+  try{ await loadYT(); }catch(e){ toast('YouTube needs signal and the hosted app'); return; }
+  musicShown = true;
+  if (!yt){
+    yt = new YT.Player('ytPlayer', {width:200, height:200, playerVars:{listType:'playlist', list:id, playsinline:1, rel:0, modestbranding:1},
+      events:{
+        onReady: e => { e.target.setShuffle(shuffle); e.target.playVideo(); npUI(); },
+        onStateChange: () => npUI(),
+        onError: e => { if (e.data === 101 || e.data === 150){ toast('That song can’t play here — skipping'); yt.nextVideo(); } else toast('YouTube could not play that'); }
+      }});
+  } else { yt.loadPlaylist({list:id, listType:'playlist', index:0}); setTimeout(()=>{ yt.setShuffle(shuffle); }, 800); }
+  npUI(); placePlayer();
+}
+function addPlaylist(){
+  const id = parseList($('plIn').value);
+  if (!id){ toast('Paste a playlist or album link (it has list= in it)'); return; }
+  const name = $('plName').value.trim() || 'Playlist ' + (playlists.length + 1);
+  playlists = [{id, name}, ...playlists.filter(x => x.id !== id)].slice(0, 20);
+  store.set('pls', playlists);
+  renderPlaylists(); playList(id);
+}
+function renderPlaylists(){
+  $('mpBody').innerHTML = `<label class="field"><span>YouTube Music playlist or album link</span><input id="plIn" type="url" placeholder="Share → Copy link, then paste"></label>
+      <label class="field"><span>Name (optional)</span><input id="plName" type="text" maxlength="40"></label>
+      <div class="acts" style="margin-bottom:14px"><button type="button" data-act="plAdd">Play this link</button></div>
+      ${playlists.length ? '<div class="list">' + playlists.map(p => `<div class="pl"><button class="item" type="button" data-act="plPlay" data-id="${esc(p.id)}"><span>${esc(p.name)}</span></button><button class="x" type="button" data-act="plDel" data-id="${esc(p.id)}">Delete</button></div>`).join('') + '</div>' : '<p class="empty">Saved playlists show up here.</p>'}
+      <p class="note">Uses YouTube’s own player, so it needs cell signal. The video window has to stay on screen while music plays. Songs that block embedding are skipped. Private playlists and Liked songs can’t play — set a playlist to Unlisted or Public.</p>`;
+}
+function showMusic(){
+  closeSheet(); renderPlaylists();
+  $('shufBtn').classList.toggle('sel', shuffle);
+  $('mpanel').classList.add('open'); view = 'music'; viewUI();
+  placePlayer(); npUI();
+}
+function hideMusicPanel(){ $('mpanel').classList.remove('open'); placePlayer(); }
+$('mpClose').addEventListener('click', ()=> setView('map'));
+$('mpBody').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act, id = b.dataset.id;
+  if (act === 'plPlay'){ const p = playlists.find(x => x.id === id); if (p) playList(p.id); }
+  else if (act === 'plAdd') addPlaylist();
+  else if (act === 'plDel'){
+    if (!b.classList.contains('arm')){ b.classList.add('arm'); b.textContent = 'Sure?'; setTimeout(()=>{ b.classList.remove('arm'); b.textContent = 'Delete'; }, 3000); return; }
+    playlists = playlists.filter(x => x.id !== id); store.set('pls', playlists); renderPlaylists();
+  }
+});
+document.addEventListener('click', e => { const b = e.target.closest('[data-yt]'); if (b) ytCmd(b.dataset.yt); });
+$('hideMusic').addEventListener('click', ()=>{ if (yt && yt.pauseVideo) yt.pauseVideo(); musicShown = false; placePlayer(); setTimeout(npUI, 300); });
+$('mpanel').addEventListener('scroll', placePlayer);
+const mapRo = new ResizeObserver(placePlayer); mapRo.observe($('mapwrap')); mapRo.observe($('mpanel'));
+/* ---------- views: long-press the screen box to switch ---------- */
+const VIEWS = ['map', 'music', 'rides', 'vehicle'], VNAME = {map:'Map', music:'Music', rides:'Rides', vehicle:'Vehicle'};
+let view = 'map', flashT;
+function viewUI(){ [...$('dots').children].forEach((d, i) => d.classList.toggle('on', VIEWS[i] === view)); }
+function setView(v){
+  if (v === 'map'){ closeSheet(); hideMusicPanel(); view = 'map'; viewUI(); }
+  else if (v === 'music') showMusic();
+  else if (v === 'rides') showList();
+  else showVehicle();
+}
+function nextView(){
+  const v = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length];
+  setView(v);
+  const f = $('vflash'); f.textContent = VNAME[v]; f.classList.add('show'); clearTimeout(flashT); flashT = setTimeout(()=> f.classList.remove('show'), 700);
+  if (navigator.vibrate) navigator.vibrate(15);
+}
+{
+  const box = $('box'), ring = $('lpring');
+  let timer = 0, sx = 0, sy = 0, downs = 0, fired = false;
+  const cancel = () => { clearTimeout(timer); timer = 0; ring.classList.remove('go'); };
+  box.addEventListener('pointerdown', e => {
+    downs++;
+    if (downs > 1 || e.target.closest('input, .ytbox, .leaflet-control')){ cancel(); return; }
+    fired = false; sx = e.clientX; sy = e.clientY;
+    const r = box.getBoundingClientRect();
+    ring.style.left = (sx - r.left) / PV.scale + 'px'; ring.style.top = (sy - r.top) / PV.scale + 'px';
+    ring.classList.remove('go'); void ring.offsetWidth; ring.classList.add('go');
+    timer = setTimeout(()=>{ timer = 0; fired = true; ring.classList.remove('go'); nextView(); }, 550);
+  }, true);
+  box.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 12) cancel(); }, true);
+  const up = () => { downs = Math.max(0, downs - 1); cancel(); };
+  box.addEventListener('pointerup', up, true); box.addEventListener('pointercancel', up, true);
+  box.addEventListener('click', e => { if (fired){ fired = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  box.addEventListener('contextmenu', e => e.preventDefault());
+}
+viewUI();
+if (!store.get('lpHint', false)){ setTimeout(()=> toast('Long-press the screen to switch Map · Music · Rides · Vehicle'), 1200); store.set('lpHint', true); }
+
+/* ---------- landscape padding: which side is the camera on? ---------- */
+function setIsland(){
+  const ph = $('phone'), land = ph.clientWidth > ph.clientHeight;
+  let ang = typeof window.orientation === 'number' ? window.orientation : (screen.orientation ? screen.orientation.angle : 0);
+  ang = ((ang % 360) + 360) % 360;
+  ph.classList.toggle('land', land);
+  ph.classList.toggle('isl-r', land && ang === 270);
+  ph.classList.toggle('isl-l', land && ang !== 270);
+}
+addEventListener('orientationchange', ()=> setTimeout(setIsland, 120));
+const phoneRo = new ResizeObserver(setIsland); phoneRo.observe($('phone')); setIsland();
+
+/* ---------- gauges-only mode: slide the map away ---------- */
+let gmode = false, gmPausedMusic = false;
+['gPitchSegs', 'gRollSegs'].forEach(id => { $(id).innerHTML = '<i></i>'.repeat(15); });
+function setG(v, quiet){
+  if (v === gmode && !quiet) return;
+  gmode = v; store.set('gmode', v);
+  if (v && view !== 'map') setView('map');
+  $('screen').classList.toggle('gm', v);
+  $('grip').setAttribute('aria-label', v ? 'Bring the map back' : 'Slide the map away');
+  (v ? $('gpanel') : $('mapwrap')).appendChild(rideBtn);
+  if (v && musicShown){ gmPausedMusic = playing() ? 'play' : 'idle'; if (gmPausedMusic === 'play'){ yt.pauseVideo(); if (!quiet) toast('Music paused while the map is hidden'); } musicShown = false; placePlayer(); }
+  if (!v && gmPausedMusic){ const res = gmPausedMusic === 'play'; gmPausedMusic = false; musicShown = true; placePlayer(); if (res && yt && yt.playVideo) yt.playVideo(); }
+  if (spin && spin.attach) spin.attach();
+  setTimeout(()=>{ map.invalidateSize(); placePlayer(); }, 450);
+}
+{
+  const g = $('grip'); let sx = 0, sy = 0, down = false, moved = false;
+  g.addEventListener('pointerdown', e => { down = true; moved = false; sx = e.clientX; sy = e.clientY; g.setPointerCapture(e.pointerId); e.stopPropagation(); });
+  g.addEventListener('pointermove', e => {
+    if (!down) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy, port = $('phone').clientHeight > $('phone').clientWidth, d = port ? dy : dx;
+    if (Math.abs(d) > 28){ moved = true; down = false; setG(d > 0); }
+  });
+  g.addEventListener('pointerup', ()=>{ if (down && !moved) setG(!gmode); down = false; });
+  g.addEventListener('pointercancel', ()=>{ down = false; });
+  // swipe the gauge panel back toward the left (or up when upright) to return the map
+  const gp = $('gpanel'); let gx = 0, gy = 0;
+  gp.addEventListener('pointerdown', e => { gx = e.clientX; gy = e.clientY; });
+  gp.addEventListener('pointerup', e => {
+    const port = $('phone').clientHeight > $('phone').clientWidth, d = port ? e.clientY - gy : e.clientX - gx, o = port ? e.clientX - gx : e.clientY - gy;
+    if (d < -70 && Math.abs(o) < 50) setG(false);
+  });
+}
+$('bigArt').addEventListener('click', async ()=>{
+  if (!ride) return;
+  const ok = await enableOrientation();
+  if (!ok){ toast('Tilt sensor not available here'); return; }
+  level(600); toast('Re-leveled — hold steady');
+});
+setG(store.get('gmode', false), true);
+
+/* ---------- auto-update: if a newer index.html is online, load it (once per version) ---------- */
+if (!PV.on && /^https?:$/.test(location.protocol)){
+  setTimeout(async ()=>{
+    try{
+      const r = await fetch(location.pathname + '?check=' + Date.now(), {cache:'no-store'});
+      const m = (await r.text()).match(/APP_VERSION = '([^']+)'/);
+      if (m && m[1] !== APP_VERSION && !ride){
+        let seen = null; try{ seen = sessionStorage.getItem('td_upd'); }catch(e){}
+        if (seen !== m[1]){ try{ sessionStorage.setItem('td_upd', m[1]); }catch(e){} toast('Updating Trail Dash…'); setTimeout(()=> location.replace(location.pathname + '?v=' + encodeURIComponent(m[1])), 800); }
+      }
+    }catch(e){}
+  }, 1500);
+}
+
+setRideBtn(); render();
+const ro = new ResizeObserver(()=> map.invalidateSize()); ro.observe($('map'));
+}
+</script>
+</body>
+</html>
